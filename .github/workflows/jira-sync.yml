@@ -87,14 +87,22 @@ jobs:
             "$JIRA_BASE_URL/rest/api/3/issue/$ISSUE_KEY/transitions" > /dev/null
           echo "Ticket $ISSUE_KEY movido a Code Review."
 
-          REVIEWER_PAYLOAD=$(jq -n \
-            --arg field "$REVIEWER_FIELD_ID" \
-            --arg account "$REVIEWER_ACCOUNT_ID" \
-            '{ fields: { ($field): { accountId: $account } } }')
+          REVIEWER_SINGLE=$(jq -n --arg field "$REVIEWER_FIELD_ID" --arg account "$REVIEWER_ACCOUNT_ID" '{ fields: { ($field): { accountId: $account } } }')
+          REVIEWER_MULTI=$(jq -n --arg field "$REVIEWER_FIELD_ID" --arg account "$REVIEWER_ACCOUNT_ID" '{ fields: { ($field): [{ accountId: $account }] } }')
 
-          curl -sS -f -u "$JIRA_EMAIL:$JIRA_API_TOKEN" \
-            -X PUT \
-            -H "Content-Type: application/json" \
-            -d "$REVIEWER_PAYLOAD" \
-            "$JIRA_BASE_URL/rest/api/3/issue/$ISSUE_KEY" > /dev/null
+          HTTP_CODE=$(curl -sS -o /tmp/jira_resp.txt -w "%{http_code}" -u "$JIRA_EMAIL:$JIRA_API_TOKEN" \
+            -X PUT -H "Content-Type: application/json" -d "$REVIEWER_SINGLE" \
+            "$JIRA_BASE_URL/rest/api/3/issue/$ISSUE_KEY")
+
+          if [ "$HTTP_CODE" -ge 400 ]; then
+            HTTP_CODE=$(curl -sS -o /tmp/jira_resp.txt -w "%{http_code}" -u "$JIRA_EMAIL:$JIRA_API_TOKEN" \
+              -X PUT -H "Content-Type: application/json" -d "$REVIEWER_MULTI" \
+              "$JIRA_BASE_URL/rest/api/3/issue/$ISSUE_KEY")
+          fi
+
+          if [ "$HTTP_CODE" -ge 400 ]; then
+            echo "Error asignando Code Reviewer (HTTP $HTTP_CODE):"
+            cat /tmp/jira_resp.txt
+            exit 1
+          fi
           echo "Code Reviewer asignado en $ISSUE_KEY."
